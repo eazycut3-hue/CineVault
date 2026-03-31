@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<!-- assets/player.html  –  Standalone embeddable player demo (not PHP-dependent) -->
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CineVault Player</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#000;color:#fff;font-family:'DM Sans',sans-serif;height:100vh;overflow:hidden;display:flex;align-items:center;justify-content:center}
+#playerWrap{position:relative;width:100%;max-width:1280px;background:#000;user-select:none}
+video{display:block;width:100%;aspect-ratio:16/9;background:#000;cursor:pointer}
+
+/* Controls overlay */
+#controls{
+  position:absolute;bottom:0;left:0;right:0;
+  padding:48px 16px 14px;
+  background:linear-gradient(transparent,rgba(0,0,0,.9));
+  opacity:0;transition:opacity .3s;
+}
+#playerWrap:hover #controls,
+#playerWrap.paused #controls { opacity:1; }
+
+/* Progress bar */
+#progressWrap{
+  position:relative;height:5px;background:rgba(255,255,255,.2);border-radius:3px;
+  cursor:pointer;margin-bottom:10px;transition:height .15s;
+}
+#progressWrap:hover{height:8px}
+#progressFill{height:100%;background:#e50914;border-radius:3px;pointer-events:none;transition:width .1s linear}
+#bufferFill{position:absolute;top:0;left:0;height:100%;background:rgba(255,255,255,.2);border-radius:3px;pointer-events:none}
+#progressHandle{
+  position:absolute;top:50%;transform:translate(-50%,-50%);
+  width:14px;height:14px;background:#e50914;border-radius:50%;
+  opacity:0;transition:opacity .15s;pointer-events:none;
+}
+#progressWrap:hover #progressHandle{opacity:1}
+#timeTooltip{
+  position:absolute;bottom:calc(100%+8px);
+  background:rgba(0,0,0,.85);padding:3px 8px;border-radius:4px;
+  font-size:.72rem;pointer-events:none;white-space:nowrap;
+  transform:translateX(-50%);display:none;
+}
+
+/* Controls row */
+#ctrlRow{display:flex;align-items:center;gap:12px}
+.ctrl-btn{
+  background:none;border:none;color:#fff;font-size:1rem;cursor:pointer;
+  padding:4px;border-radius:4px;transition:color .15s,transform .15s;line-height:1;
+}
+.ctrl-btn:hover{color:#e50914;transform:scale(1.15)}
+
+#timeDisplay{font-size:.82rem;color:rgba(255,255,255,.75);white-space:nowrap}
+
+#volumeWrap{display:flex;align-items:center;gap:6px}
+#volumeSlider{
+  width:0;overflow:hidden;transition:width .25s;
+  accent-color:#e50914;
+}
+#volumeWrap:hover #volumeSlider{width:70px}
+
+#title{
+  flex:1;font-size:.88rem;font-weight:600;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  text-align:center;opacity:.8;
+}
+
+/* Settings panel */
+#settingsPanel{
+  position:absolute;bottom:68px;right:14px;
+  background:rgba(18,18,28,.95);border:1px solid rgba(255,255,255,.1);
+  border-radius:12px;padding:10px 0;min-width:160px;
+  display:none;z-index:10;backdrop-filter:blur(10px);
+}
+#settingsPanel.open{display:block}
+.setting-row{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:8px 16px;font-size:.82rem;cursor:pointer;transition:background .15s;
+}
+.setting-row:hover{background:rgba(255,255,255,.08)}
+.setting-row span{color:rgba(255,255,255,.5);font-size:.78rem}
+
+/* Big play button (center) */
+#bigPlay{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:72px;height:72px;background:rgba(229,9,20,.9);border-radius:50%;
+  display:flex;align-items:center;justify-content:center;font-size:1.6rem;
+  opacity:0;transition:opacity .3s;pointer-events:none;
+  backdrop-filter:blur(4px);
+}
+#playerWrap.paused #bigPlay{opacity:1}
+
+/* Spinner */
+#spinner{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:48px;height:48px;border:3px solid rgba(255,255,255,.15);
+  border-top-color:#e50914;border-radius:50%;
+  animation:spin .8s linear infinite;display:none;
+}
+@keyframes spin{to{transform:translate(-50%,-50%) rotate(360deg)}}
+
+/* Skip flash */
+.skip-flash{
+  position:absolute;top:50%;transform:translateY(-50%);
+  background:rgba(0,0,0,.6);padding:10px 18px;border-radius:8px;
+  font-size:.9rem;opacity:0;transition:opacity .3s;pointer-events:none;
+}
+#skipLeft{left:14%}
+#skipRight{right:14%}
+
+/* Keyboard hint */
+#keyHint{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  background:rgba(0,0,0,.7);padding:8px 16px;border-radius:8px;
+  font-size:.85rem;opacity:0;transition:opacity .3s;pointer-events:none;
+  white-space:nowrap;
+}
+</style>
+</head>
+<body>
+
+<div id="playerWrap" class="paused">
+  <video id="video" preload="metadata">
+    <!-- src is set dynamically -->
+    Your browser does not support HTML5 video.
+  </video>
+
+  <div id="spinner"></div>
+  <div id="bigPlay">▶</div>
+  <div class="skip-flash" id="skipLeft">⏪ -10s</div>
+  <div class="skip-flash" id="skipRight">+10s ⏩</div>
+  <div id="keyHint"></div>
+
+  <!-- Settings panel -->
+  <div id="settingsPanel">
+    <div class="setting-row" onclick="setSpeed(0.5)">Speed 0.5× <span id="s05"></span></div>
+    <div class="setting-row" onclick="setSpeed(0.75)">Speed 0.75× <span id="s075"></span></div>
+    <div class="setting-row" onclick="setSpeed(1)">Speed Normal <span id="s1">✓</span></div>
+    <div class="setting-row" onclick="setSpeed(1.25)">Speed 1.25× <span id="s125"></span></div>
+    <div class="setting-row" onclick="setSpeed(1.5)">Speed 1.5× <span id="s15"></span></div>
+    <div class="setting-row" onclick="setSpeed(2)">Speed 2× <span id="s2"></span></div>
+    <hr style="border:none;border-top:1px solid rgba(255,255,255,.1);margin:6px 0">
+    <div class="setting-row" onclick="toggleLoop()">Loop <span id="loopInd"></span></div>
+    <div class="setting-row" onclick="togglePIP()">Picture-in-Picture</div>
+  </div>
+
+  <!-- Controls -->
+  <div id="controls">
+    <!-- Progress -->
+    <div id="progressWrap">
+      <div id="bufferFill"></div>
+      <div id="progressFill"></div>
+      <div id="progressHandle"></div>
+      <div id="timeTooltip"></div>
+    </div>
+
+    <!-- Control row -->
+    <div id="ctrlRow">
+      <button class="ctrl-btn" id="btnPlay" title="Play/Pause (Space)">▶</button>
+      <button class="ctrl-btn" id="btnBack" title="Skip back 10s (←)">⏪</button>
+      <button class="ctrl-btn" id="btnFwd"  title="Skip ahead 10s (→)">⏩</button>
+
+      <div id="volumeWrap">
+        <button class="ctrl-btn" id="btnMute" title="Mute (M)">🔊</button>
+        <input type="range" id="volumeSlider" min="0" max="1" step="0.05" value="1">
+      </div>
+
+      <span id="timeDisplay">0:00 / 0:00</span>
+      <span id="title">CineVault Player</span>
+
+      <button class="ctrl-btn" id="btnSettings" title="Settings">⚙️</button>
+      <button class="ctrl-btn" id="btnFullscreen" title="Fullscreen (F)">⛶</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── Accept src & title via URL params ────────────────────────
+const params   = new URLSearchParams(location.search);
+const videoSrc = params.get('src')   || '';
+const videoTitle = params.get('title') || 'CineVault';
+const startAt  = parseInt(params.get('t') || '0');
+
+const video    = document.getElementById('video');
+const wrap     = document.getElementById('playerWrap');
+const btnPlay  = document.getElementById('btnPlay');
+const btnMute  = document.getElementById('btnMute');
+const btnFwd   = document.getElementById('btnFwd');
+const btnBack  = document.getElementById('btnBack');
+const btnFs    = document.getElementById('btnFullscreen');
+const btnSet   = document.getElementById('btnSettings');
+const pWrap    = document.getElementById('progressWrap');
+const pFill    = document.getElementById('progressFill');
+const bFill    = document.getElementById('bufferFill');
+const pHandle  = document.getElementById('progressHandle');
+const timeTip  = document.getElementById('timeTooltip');
+const timeDis  = document.getElementById('timeDisplay');
+const volSlide = document.getElementById('volumeSlider');
+const spinner  = document.getElementById('spinner');
+const setPanel = document.getElementById('settingsPanel');
+const titleEl  = document.getElementById('title');
+const skipL    = document.getElementById('skipLeft');
+const skipR    = document.getElementById('skipRight');
+const keyHint  = document.getElementById('keyHint');
+
+if (videoSrc) video.src = videoSrc;
+titleEl.textContent = videoTitle;
+
+// ── Play / Pause ─────────────────────────────────────────────
+function togglePlay() {
+  if (video.paused) { video.play(); } else { video.pause(); }
+}
+video.addEventListener('play',  () => { btnPlay.textContent='⏸'; wrap.classList.remove('paused'); });
+video.addEventListener('pause', () => { btnPlay.textContent='▶'; wrap.classList.add('paused'); });
+video.addEventListener('ended', () => { btnPlay.textContent='↺'; wrap.classList.add('paused'); });
+btnPlay.addEventListener('click', togglePlay);
+video.addEventListener('click', togglePlay);
+document.getElementById('bigPlay').style.pointerEvents = 'none';
+
+// ── Buffering ────────────────────────────────────────────────
+video.addEventListener('waiting', () => spinner.style.display='block');
+video.addEventListener('playing', () => spinner.style.display='none');
+video.addEventListener('canplay', () => spinner.style.display='none');
+
+// ── Progress ─────────────────────────────────────────────────
+video.addEventListener('timeupdate', () => {
+  if (!video.duration) return;
+  const pct = (video.currentTime / video.duration) * 100;
+  pFill.style.width   = pct + '%';
+  pHandle.style.left  = pct + '%';
+  timeDis.textContent = fmt(video.currentTime) + ' / ' + fmt(video.duration);
+  // Buffer
+  if (video.buffered.length) {
+    const bEnd = video.buffered.end(video.buffered.length-1);
+    bFill.style.width = (bEnd / video.duration * 100) + '%';
+  }
+  // Save progress to parent window
+  try { window.parent.postMessage({ type:'cv_progress', t: Math.floor(video.currentTime) }, '*'); } catch(e){}
+});
+
+// Seek on click
+let seeking = false;
+pWrap.addEventListener('mousedown', e => { seeking=true; seek(e); });
+document.addEventListener('mouseup', () => seeking=false);
+document.addEventListener('mousemove', e => { if(seeking) seek(e); });
+pWrap.addEventListener('mousemove', e => {
+  const pct = Math.min(1, Math.max(0, (e.clientX - pWrap.getBoundingClientRect().left) / pWrap.offsetWidth));
+  timeTip.style.left    = (pct*100)+'%';
+  timeTip.style.display = 'block';
+  timeTip.textContent   = fmt(pct * (video.duration||0));
+  pHandle.style.left    = (pct*100)+'%';
+});
+pWrap.addEventListener('mouseleave', () => timeTip.style.display='none');
+
+function seek(e) {
+  const r   = pWrap.getBoundingClientRect();
+  const pct = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+  video.currentTime = pct * video.duration;
+}
+
+// ── Skip ─────────────────────────────────────────────────────
+function skip(sec) {
+  video.currentTime = Math.max(0, Math.min(video.duration||0, video.currentTime + sec));
+  const el = sec < 0 ? skipL : skipR;
+  el.style.opacity = 1;
+  setTimeout(() => el.style.opacity = 0, 700);
+}
+btnBack.addEventListener('click', () => skip(-10));
+btnFwd.addEventListener('click',  () => skip(+10));
+
+// ── Volume ───────────────────────────────────────────────────
+volSlide.addEventListener('input', () => {
+  video.volume = parseFloat(volSlide.value);
+  video.muted  = video.volume === 0;
+  updateMuteIcon();
+});
+btnMute.addEventListener('click', () => {
+  video.muted = !video.muted;
+  if (!video.muted) volSlide.value = video.volume || 0.7;
+  updateMuteIcon();
+});
+function updateMuteIcon() {
+  btnMute.textContent = video.muted || video.volume===0 ? '🔇' : video.volume < 0.5 ? '🔉' : '🔊';
+}
+
+// ── Fullscreen ───────────────────────────────────────────────
+btnFs.addEventListener('click', () => {
+  if (!document.fullscreenElement) wrap.requestFullscreen?.();
+  else document.exitFullscreen?.();
+});
+document.addEventListener('fullscreenchange', () => {
+  btnFs.textContent = document.fullscreenElement ? '⛶' : '⛶';
+});
+
+// ── Speed ────────────────────────────────────────────────────
+function setSpeed(s) {
+  video.playbackRate = s;
+  ['05','075','1','125','15','2'].forEach(k => {
+    document.getElementById('s'+k).textContent = '';
+  });
+  const key = String(s).replace('.','');
+  const el  = document.getElementById('s'+key);
+  if (el) el.textContent = '✓';
+  setPanel.classList.remove('open');
+}
+
+function toggleLoop() {
+  video.loop = !video.loop;
+  document.getElementById('loopInd').textContent = video.loop ? '✓' : '';
+}
+
+function togglePIP() {
+  video.requestPictureInPicture?.();
+  setPanel.classList.remove('open');
+}
+
+btnSet.addEventListener('click', e => { e.stopPropagation(); setPanel.classList.toggle('open'); });
+document.addEventListener('click', () => setPanel.classList.remove('open'));
+
+// ── Keyboard shortcuts ───────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if (['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) return;
+  let hint = '';
+  switch(e.key) {
+    case ' ': case 'k': e.preventDefault(); togglePlay(); hint = video.paused?'Pause':'Play'; break;
+    case 'ArrowLeft':   e.preventDefault(); skip(-10); hint='← 10s'; break;
+    case 'ArrowRight':  e.preventDefault(); skip(+10); hint='+10s →'; break;
+    case 'ArrowUp':     e.preventDefault(); video.volume=Math.min(1,video.volume+0.1); volSlide.value=video.volume; updateMuteIcon(); hint='Volume +'+(Math.round(video.volume*100))+'%'; break;
+    case 'ArrowDown':   e.preventDefault(); video.volume=Math.max(0,video.volume-0.1); volSlide.value=video.volume; updateMuteIcon(); hint='Volume '+(Math.round(video.volume*100))+'%'; break;
+    case 'm': case 'M': video.muted=!video.muted; updateMuteIcon(); hint=video.muted?'Muted':'Unmuted'; break;
+    case 'f': case 'F': btnFs.click(); hint='Fullscreen'; break;
+    case 'j':           skip(-10); hint='← 10s'; break;
+    case 'l':           skip(+10); hint='+10s →'; break;
+    case '0': case '1': case '2': case '3': case '4':
+    case '5': case '6': case '7': case '8': case '9':
+      video.currentTime = (parseInt(e.key)/10)*video.duration;
+      hint = 'Jump to '+e.key+'0%'; break;
+  }
+  if (hint) { keyHint.textContent=hint; keyHint.style.opacity=1; clearTimeout(keyHint._t); keyHint._t=setTimeout(()=>keyHint.style.opacity=0,900); }
+});
+
+// ── Format time ──────────────────────────────────────────────
+function fmt(s) {
+  if (!s || isNaN(s)) return '0:00';
+  s = Math.floor(s);
+  const h = Math.floor(s/3600), m = Math.floor((s%3600)/60), sec = s%60;
+  return h ? `${h}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}` : `${m}:${String(sec).padStart(2,'0')}`;
+}
+
+// ── Restore start time ───────────────────────────────────────
+video.addEventListener('loadedmetadata', () => {
+  if (startAt > 0 && startAt < video.duration - 5) video.currentTime = startAt;
+});
+
+// Autoplay if src given
+if (videoSrc) video.play().catch(()=>{});
+</script>
+</body>
+</html>
